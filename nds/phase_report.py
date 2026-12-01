@@ -33,7 +33,8 @@ def read_phase_metrics(path):
         metadata = metadata_path.read_text(encoding='utf-8')
     except FileNotFoundError as error:
         raise ValueError(f'{metadata_path}: missing metrics companion; restore it with '
-                         'its matching CSV or rerun this phase') from error
+                         'its matching CSV or rerun this phase. A CSV written before '
+                         'companions were introduced has none and needs a rerun') from error
     record = json.loads(metadata)
     if record['csv_sha256'] != hashlib.sha256(data).hexdigest():
         raise ValueError(f'{path}: CSV and .metrics.json do not match; rerun this phase')
