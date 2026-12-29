@@ -50,11 +50,11 @@ Usage:
 
     The --archives flag distributes and extracts the dsdgen toolset to every executor.
 
-Example (K8s):
+Example (K8s, after uploading dsdgen.tar.gz to hdfs:///data/nds-tools/):
     spark-submit --master k8s://https://<api-server> \\
         --deploy-mode cluster \\
         --conf spark.kubernetes.container.image=<image-with-spark-and-dsdgen> \\
-        --archives local:///opt/spark/work-dir/dsdgen.tar.gz#dsdgen \\
+        --archives 'hdfs:///data/nds-tools/dsdgen.tar.gz#dsdgen' \\
         local:///opt/spark/work-dir/nds_gen_data_spark.py \\
         100 100 hdfs:///data/raw_sf100 --overwrite
 

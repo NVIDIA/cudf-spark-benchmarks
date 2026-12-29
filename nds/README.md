@@ -162,26 +162,28 @@ following conditions are true:
    and `hdfs-site.xml`) so both sides can access the same HDFS cluster.
 2. `output_dir` is an explicit HDFS path (for example, `hdfs:///data/raw_sf1000`
    or `hdfs://<namenode-host>:8020/data/raw_sf1000`) instead of a local path.
-3. The application and `dsdgen` archive are present in the container image at
-   `/opt/spark/work-dir/nds_gen_data_spark.py` and
-   `/opt/spark/work-dir/dsdgen.tar.gz`, as in the images described below.
-   Use `local:///` URIs for these image-local dependencies, and shell-quote
-   `--archives` values when needed (zsh users should quote `#`). To submit files
-   from the client instead, configure `spark.kubernetes.file.upload.path` with a
-   Hadoop-compatible upload location accessible to the driver and executors.
+3. The image contains `/opt/spark/work-dir/nds_gen_data_spark.py`. Use
+   `local:///` for this application file. Put `dsdgen.tar.gz` on HDFS where
+   the driver and executors can read it. Spark skips `local:///` archives, so
+   the executors would never get the extracted `dsdgen/tools/` directory.
 4. Python minor versions are consistent between driver and executor environments
    (for example, both are Python 3.12).
 5. For incremental generation (`--range`), do not rerun overlapping child ranges,
    otherwise duplicate data will be produced.
 
-Directly with spark-submit (K8s example):
+From the `nds/` directory, upload the archive once and submit the K8s job.
+The `hdfs:///` paths below use the same default HDFS cluster on the client,
+driver and executors.
 
 ```bash
+hdfs dfs -mkdir -p hdfs:///data/nds-tools
+hdfs dfs -put tpcds-gen/target/lib/dsdgen.tar.gz hdfs:///data/nds-tools/
+
 spark-submit --master k8s://https://<k8s-api-server> \
     --deploy-mode cluster \
     --conf spark.kubernetes.container.image=<spark-image> \
     --conf spark.executor.instances=10 \
-    --archives 'local:///opt/spark/work-dir/dsdgen.tar.gz#dsdgen' \
+    --archives 'hdfs:///data/nds-tools/dsdgen.tar.gz#dsdgen' \
     local:///opt/spark/work-dir/nds_gen_data_spark.py \
     1000 200 hdfs:///data/raw_sf1000 --overwrite
 ```
@@ -293,12 +295,10 @@ docker build -f Dockerfile.k8s-test \
     -t nds-datagen:<tag> .
 ```
 
-Both options produce an image with `/opt/spark/work-dir/nds_gen_data_spark.py` and
-`/opt/spark/work-dir/dsdgen.tar.gz`, ready for `spark-submit` with:
-
-```bash
---archives local:///opt/spark/work-dir/dsdgen.tar.gz#dsdgen
-```
+Both images include `nds_gen_data_spark.py` and `dsdgen.tar.gz` under
+`/opt/spark/work-dir/`. The single-pod `local[2]` test below uses the archive
+by its absolute path. For distributed K8s runs, pass the HDFS URI to
+`--archives` as shown above.
 
 #### K8s local filesystem caveat
 
@@ -360,25 +360,27 @@ kubectl run nds-test --image=nds-datagen:<tag> --image-pull-policy=Never \
 }'
 
 # 6. Wait for completion and check logs
-deadline=$((SECONDS + 300))
-while true; do
-    phase=$(kubectl get pod nds-test -o jsonpath='{.status.phase}') || exit 1
-    case "$phase" in
-        Succeeded) break ;;
-        Failed)
-            echo "Data-generation pod failed" >&2
-            kubectl logs nds-test
+(
+    deadline=$((SECONDS + 300))
+    while true; do
+        phase=$(kubectl get pod nds-test -o jsonpath='{.status.phase}') || exit 1
+        case "$phase" in
+            Succeeded) break ;;
+            Failed)
+                echo "Data-generation pod failed" >&2
+                kubectl logs nds-test
+                exit 1
+                ;;
+        esac
+        if (( SECONDS >= deadline )); then
+            echo "Timed out waiting for data-generation pod (phase: $phase)" >&2
+            kubectl describe pod nds-test
             exit 1
-            ;;
-    esac
-    if (( SECONDS >= deadline )); then
-        echo "Timed out waiting for data-generation pod (phase: $phase)" >&2
-        kubectl describe pod nds-test
-        exit 1
-    fi
-    sleep 5
-done
-kubectl logs nds-test | tail -5
+        fi
+        sleep 5
+    done
+    kubectl logs nds-test | tail -5
+)
 # Expected: "=== Data generation complete: /data/nds_test ==="
 
 # 7. Verify output (25 TPC-DS tables)
