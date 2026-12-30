@@ -46,16 +46,17 @@ You may not use NDS except in compliance with the Apache License, Version 2.0 an
 
 ## Use spark-submit-template with template
 
-To help user run NDS, we provide a template to define the main Spark configs for spark-submit command.
-User can use different templates to run NDS with different configurations for different environment.
-We create [spark-submit-template](./spark-submit-template), which accepts a template file and
-submit the Spark job with the configs defined in the template file.
+Use a `.template` file to configure how Spark runs a job. Pass it as the first argument
+to [spark-submit-template](./spark-submit-template). The wrapper sources the file and
+passes its Spark options to `spark-submit`, followed by the Python script and its arguments.
+The `.tpl` files in [Query Generation](#query-generation) define the SQL queries for the benchmark.
 
-Example command to submit via `spark-submit-template` utility:
+For example, once you have generated the input data, use the CPU settings in
+`convert_submit_cpu.template` to run `nds_transcode.py`:
 
 ```bash
 ./spark-submit-template convert_submit_cpu.template \
-nds_transcode.py  raw_sf3k  parquet_sf3k report.txt
+  nds_transcode.py raw_sf3k parquet_sf3k report.txt
 ```
 
 We give 3 types of template files used in different steps of NDS:
@@ -281,17 +282,31 @@ optional arguments:
   --rngseed RNGSEED    seed the random generation seed.
 ```
 
-Example command to generate one query using query1.tpl:
+`--template` takes one SQL template per invocation. To generate separate SQL files for
+queries 1 through 5, run the command once for each template:
 
 ```bash
-python nds_gen_query_stream.py $TPCDS_HOME/query_templates 3000 ./query_1 --template query1.tpl
+for n in 1 2 3 4 5; do
+  python nds_gen_query_stream.py "$TPCDS_HOME/query_templates" 3000 ./queries --template "query${n}.tpl"
+done
 ```
 
-Example command to generate 10 query streams each one of which contains all NDS queries but in
-different order:
+Use `--streams` to generate complete query streams. Each stream contains all NDS queries
+in a different order. One stream (`query_0.sql`) is enough for a [Power Run](#power-run):
 
 ```bash
-python nds_gen_query_stream.py $TPCDS_HOME/query_templates 3000 ./query_streams --streams 10
+python nds_gen_query_stream.py "$TPCDS_HOME/query_templates" 3000 ./nds_query_streams --streams 1
+```
+
+To run only queries 1 through 5 from that stream, pass
+`--sub_queries query1,query2,query3,query4,query5` to `nds_power.py`.
+
+For a [Throughput Run](#throughput-run), generate multiple streams so each concurrent
+session has its own query order. Using `--streams 10` generates `query_0.sql` through
+`query_9.sql`, including `query_1.sql` and `query_2.sql` used in the throughput example.
+
+```bash
+python nds_gen_query_stream.py "$TPCDS_HOME/query_templates" 3000 ./nds_query_streams --streams 10
 ```
 
 ## Benchmark Runner
